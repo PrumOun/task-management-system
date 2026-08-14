@@ -6,6 +6,7 @@ import com.odev.task_management_system.security.JwtService;
 import com.odev.task_management_system.user.entity.Role;
 import com.odev.task_management_system.user.entity.User;
 import com.odev.task_management_system.user.repository.UserRepository;
+import jakarta.persistence.EntityNotFoundException;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.AllArgsConstructor;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -66,5 +67,18 @@ public class AuthService {
         long expiresInSeconds = jwtService.getExpirationMs() / 1000;
 
         return new AuthResponse(token, expiresInSeconds);
+    }
+
+    public UserProfileResponse getMe(String username){
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new EntityNotFoundException("User not found" + username));
+
+        return new UserProfileResponse(
+                user.getId(),
+                user.getUsername(),
+                user.getEmail(),
+                user.getFullName(),
+                user.getRole().name()
+        );
     }
 }
