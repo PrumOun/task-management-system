@@ -1,0 +1,13 @@
+CREATE TABLE project (
+    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+    name        VARCHAR(150) NOT NULL,
+    description VARCHAR(1000),
+    owner_id    BIGINT NOT NULL,
+    deleted     BOOLEAN  NOT NULL DEFAULT FALSE,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_project_owner
+        FOREIGN KEY (owner_id) REFERENCES user(id)
+        ON DELETE RESTRICT
+);
