@@ -130,6 +130,13 @@ public class TaskService {
         if (userIds == null) return;
 
         for (Long userId : userIds) {
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new EntityNotFoundException("User not found: " + userId));
+
+            if (user.isDeleted()) {
+                throw new IllegalStateException("User " + userId + " is no longer active and cannot be assigned");
+            }
+
             boolean isMember = projectMemberRepository.existsByProject_IdAndUser_Id(projectId, userId);
             if (!isMember) {
                 throw new IllegalStateException(

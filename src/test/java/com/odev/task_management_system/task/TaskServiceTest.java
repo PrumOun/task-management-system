@@ -130,6 +130,7 @@ public class TaskServiceTest {
 
     @Test
     void createTask_assigneeNotProjectMember_throwsIllegalState() {
+
         when(projectRepository.findByIdAndDeletedFalse(PROJECT_ID)).thenReturn(Optional.of(project));
         when(projectMemberRepository.findByProject_IdAndUser_Id(PROJECT_ID, OWNER_ID))
                 .thenReturn(Optional.of(membership(OWNER_ID, ProjectMemberRole.OWNER)));
@@ -139,6 +140,12 @@ public class TaskServiceTest {
             t.setId(500L);
             return t;
         });
+
+        User outsider = new User();
+        outsider.setId(OUTSIDER_ID);
+        outsider.setDeleted(false);
+        when(userRepository.findById(OUTSIDER_ID)).thenReturn(Optional.of(outsider));
+
         when(projectMemberRepository.existsByProject_IdAndUser_Id(PROJECT_ID, OUTSIDER_ID))
                 .thenReturn(false);
 
@@ -292,5 +299,95 @@ public class TaskServiceTest {
         TaskResponse response = taskService.getTask(PROJECT_ID, 500L, OWNER_ID);
 
         assertThat(response.assignees().get(0).role()).isEqualTo("UNKNOWN");
+    }
+    @Test
+    void createTask_assigneeIsDeletedUser_throwsIllegalState() {
+        when(projectRepository.findByIdAndDeletedFalse(PROJECT_ID)).thenReturn(Optional.of(project));
+        when(projectMemberRepository.findByProject_IdAndUser_Id(PROJECT_ID, OWNER_ID))
+                .thenReturn(Optional.of(membership(OWNER_ID, ProjectMemberRole.OWNER)));
+        when(userRepository.getReferenceById(OWNER_ID)).thenReturn(owner);
+        when(taskRepository.save(any(Task.class))).thenAnswer(inv -> {
+            Task t = inv.getArgument(0);
+            t.setId(500L);
+            return t;
+        });
+
+        User deletedUser = new User();
+        deletedUser.setId(MEMBER_ID);
+        deletedUser.setDeleted(true);
+        when(userRepository.findById(MEMBER_ID)).thenReturn(Optional.of(deletedUser));
+
+        TaskCreateRequest request = new TaskCreateRequest(
+                "Fix login bug", "desc", TaskPriority.HIGH, null, List.of(MEMBER_ID));
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, request, OWNER_ID))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no longer active");
+    }
+
+    @Test
+    void createTask_assigneeDoesNotExist_throwsNotFound() {
+        when(projectRepository.findByIdAndDeletedFalse(PROJECT_ID)).thenReturn(Optional.of(project));
+        when(projectMemberRepository.findByProject_IdAndUser_Id(PROJECT_ID, OWNER_ID))
+                .thenReturn(Optional.of(membership(OWNER_ID, ProjectMemberRole.OWNER)));
+        when(userRepository.getReferenceById(OWNER_ID)).thenReturn(owner);
+        when(taskRepository.save(any(Task.class))).thenAnswer(inv -> {
+            Task t = inv.getArgument(0);
+            t.setId(500L);
+            return t;
+        });
+        when(userRepository.findById(OUTSIDER_ID)).thenReturn(Optional.empty());
+
+        TaskCreateRequest request = new TaskCreateRequest(
+                "Fix login bug", "desc", TaskPriority.HIGH, null, List.of(OUTSIDER_ID));
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, request, OWNER_ID))
+                .isInstanceOf(EntityNotFoundException.class)
+                .hasMessageContaining("User not found");
+    }
+
+    @Test
+    void createTask_projectDoesNotExist_throwsNotFound() {
+        when(projectRepository.findByIdAndDeletedFalse(777L)).thenReturn(Optional.empty());
+
+        TaskCreateRequest request = new TaskCreateRequest(
+                "Fix login bug", "desc", TaskPriority.HIGH, null, null);
+
+        assertThatThrownBy(() -> taskService.createTask(777L, request, OWNER_ID))
+                .isInstanceOf(EntityNotFoundException.class);
+    }
+
+    @Test
+    void updateTask_changesPriority() {
+        Task task = new Task();
+        task.setId(500L);
+        task.setProject(project);
+        task.setStatus(TaskStatus.TODO);
+        task.setPriority(TaskPriority.LOW);
+        task.setCreatedBy(owner);
+
+        when(projectMemberRepository.findByProject_IdAndUser_Id(PROJECT_ID, OWNER_ID))
+                .thenReturn(Optional.of(membership(OWNER_ID, ProjectMemberRole.OWNER)));
+        when(taskRepository.findByIdAndDeletedFalse(500L)).thenReturn(Optional.of(task));
+        when(taskAssigneeRepository.findAllByTask_Id(500L)).thenReturn(List.of());
+        when(projectMemberRepository.findAllByProject_Id(PROJECT_ID)).thenReturn(List.of());
+
+        TaskUpdateRequest request = new TaskUpdateRequest(
+                "title", "desc", TaskStatus.TODO, TaskPriority.URGENT, null, null);
+
+        TaskResponse response = taskService.updateTask(PROJECT_ID, 500L, request, OWNER_ID);
+
+        assertThat(response.priority()).isEqualTo("URGENT");
+    }
+
+    @Test
+    void getTask_afterSoftDelete_throwsNotFound() {
+        // findByIdAndDeletedFalse correctly returns empty once deleted=true
+        when(projectMemberRepository.existsByProject_IdAndUser_Id(PROJECT_ID, OWNER_ID))
+                .thenReturn(true);
+        when(taskRepository.findByIdAndDeletedFalse(500L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.getTask(PROJECT_ID, 500L, OWNER_ID))
+                .isInstanceOf(EntityNotFoundException.class);
     }
 }
