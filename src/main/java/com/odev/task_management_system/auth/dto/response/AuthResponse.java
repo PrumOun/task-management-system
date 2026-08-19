@@ -1,4 +1,4 @@
-package com.odev.task_management_system.auth.dto;
+package com.odev.task_management_system.auth.dto.response;
 
 public record AuthResponse(
         String token,

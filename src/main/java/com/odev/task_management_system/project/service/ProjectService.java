@@ -53,6 +53,10 @@ public class ProjectService {
         Project project = findExistingProject(projectId);
         requireOwnership(project, currentUserId);
 
+        if (request.userId().equals(project.getOwner().getId())) {
+            throw new IllegalStateException("The project owner cannot be added as a regular member");
+        }
+
         User userToAdd = userRepository.findById(request.userId())
                 .orElseThrow(() -> new EntityNotFoundException("User not found: " + request.userId()));
 

@@ -1,0 +1,202 @@
+package com.odev.task_management_system.task.service;
+
+import com.odev.task_management_system.project.entity.Project;
+import com.odev.task_management_system.project.entity.ProjectMember;
+import com.odev.task_management_system.project.entity.ProjectMemberRole;
+import com.odev.task_management_system.project.repository.ProjectMemberRepository;
+import com.odev.task_management_system.project.repository.ProjectRepository;
+import com.odev.task_management_system.task.dto.request.TaskCreateRequest;
+import com.odev.task_management_system.task.dto.request.TaskUpdateRequest;
+import com.odev.task_management_system.task.dto.response.TaskAssigneeResponse;
+import com.odev.task_management_system.task.dto.response.TaskResponse;
+import com.odev.task_management_system.task.entity.Task;
+import com.odev.task_management_system.task.entity.TaskAssignee;
+import com.odev.task_management_system.task.entity.TaskStatus;
+import com.odev.task_management_system.task.repository.TaskAssigneeRepository;
+import com.odev.task_management_system.task.repository.TaskRepository;
+import com.odev.task_management_system.user.dto.UserSummaryResponse;
+import com.odev.task_management_system.user.entity.User;
+import com.odev.task_management_system.user.repository.UserRepository;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+
+import static java.util.stream.Collectors.toMap;
+
+@Service
+@RequiredArgsConstructor
+public class TaskService {
+    private final TaskRepository taskRepository;
+    private final ProjectRepository projectRepository;
+    private final ProjectMemberRepository projectMemberRepository;
+    private final UserRepository userRepository;
+    private final TaskAssigneeRepository taskAssigneeRepository;
+
+    @Transactional
+    public TaskResponse createTask(Long projectId, TaskCreateRequest request, Long currentUserId){
+        Project project = findExistingProject(projectId);
+        requireEditPermission(projectId, currentUserId);
+
+        Task task = new Task();
+        task.setTitle(request.title());
+        task.setDescription(request.description());
+        task.setStatus(TaskStatus.TODO);
+        task.setPriority(request.priority());
+        task.setDueDate(request.dueDate());
+        task.setProject(project);
+        task.setCreatedBy(userRepository.getReferenceById(currentUserId));
+
+        Task saved = taskRepository.save(task);
+
+        assignUsers(projectId, saved, request.assigneeUserIds());
+
+        return toResponse(saved);
+    }
+
+    @Transactional
+    public TaskResponse updateTask(Long projectId, Long taskId, TaskUpdateRequest request, Long currentUserId){
+        requireEditPermission(projectId, currentUserId);
+        Task task = findExistingTask(projectId, taskId);
+
+        task.setTitle(request.title());
+        task.setDescription(request.description());
+        task.setPriority(request.priority());
+        task.setDueDate(request.dueDate());
+        if (request.status() != null) {
+            task.setStatus(request.status());
+        }
+
+        if(request.assigneeUserIds() != null){
+            // replace assignees entirely with the new list
+            taskAssigneeRepository.deleteAll(taskAssigneeRepository.findAllByTask_Id(taskId));
+            assignUsers(projectId, task, request.assigneeUserIds());
+        }
+
+        return toResponse(task);
+    }
+
+    @Transactional(readOnly = true)
+    public TaskResponse getTask(Long projectId, Long taskId, Long currentUserId) {
+        requireMembership(projectId, currentUserId);
+        Task task = findExistingTask(projectId, taskId);
+        return toResponse(task);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TaskResponse> getAllTasks(Long projectId, Long currentUserId) {
+        findExistingProject(projectId);
+        requireMembership(projectId, currentUserId);
+
+        List<Task> tasks = taskRepository.findAllByProject_IdAndDeletedFalse(projectId);
+        return tasks.stream().map(this::toResponse).toList();
+    }
+
+    @Transactional
+    public void deleteTask(Long projectId, Long taskId, Long currentUserId) {
+        requireOwner(projectId, currentUserId);
+        Task task = findExistingTask(projectId, taskId);
+        task.setDeleted(true);
+    }
+
+    private Project findExistingProject(Long projectId) {
+        return projectRepository.findByIdAndDeletedFalse(projectId)
+                .orElseThrow(() -> new EntityNotFoundException("Project not found: " + projectId));
+    }
+
+    private void requireEditPermission(Long projectId, Long currentUserId) {
+        ProjectMemberRole role = projectMemberRepository.findByProject_IdAndUser_Id(projectId, currentUserId)
+                .map(pm -> pm.getRole())
+                .orElseThrow(() -> new AccessDeniedException("You are not a member of this project"));
+
+        if (role == ProjectMemberRole.VIEWER) {
+            throw new AccessDeniedException("Viewers cannot create or edit tasks");
+        }
+    }
+
+    private User resolveValidAssignee(Long projectId, Long assigneeUserId) {
+        boolean isMember = projectMemberRepository.existsByProject_IdAndUser_Id(projectId, assigneeUserId);
+        if (!isMember) {
+            throw new IllegalStateException("Assignee must be a member of this project");
+        }
+        return userRepository.getReferenceById(assigneeUserId);
+    }
+
+    private void assignUsers(Long projectId, Task task, List<Long> userIds) {
+        if (userIds == null) return;
+
+        for (Long userId : userIds) {
+            boolean isMember = projectMemberRepository.existsByProject_IdAndUser_Id(projectId, userId);
+            if (!isMember) {
+                throw new IllegalStateException(
+                        "Assignee " + userId + " must be a member of this project");
+            }
+
+            TaskAssignee assignee = new TaskAssignee();
+            assignee.setTask(task);
+            assignee.setUser(userRepository.getReferenceById(userId));
+            taskAssigneeRepository.save(assignee);
+        }
+    }
+
+    private Task findExistingTask(Long projectId, Long taskId) {
+        Task task = taskRepository.findByIdAndDeletedFalse(taskId)
+                .orElseThrow(() -> new EntityNotFoundException("Task not found: " + taskId));
+
+        if (!task.getProject().getId().equals(projectId)) {
+            throw new EntityNotFoundException("Task not found in this project: " + taskId);
+        }
+        return task;
+    }
+
+    private void requireMembership(Long projectId, Long currentUserId) {
+        boolean isMember = projectMemberRepository.existsByProject_IdAndUser_Id(projectId, currentUserId);
+        if (!isMember) {
+            throw new AccessDeniedException("You are not a member of this project");
+        }
+    }
+
+    private void requireOwner(Long projectId, Long currentUserId) {
+        ProjectMemberRole role = projectMemberRepository.findByProject_IdAndUser_Id(projectId, currentUserId)
+                .map(pm -> pm.getRole())
+                .orElseThrow(() -> new AccessDeniedException("You are not a member of this project"));
+
+        if (role != ProjectMemberRole.OWNER) {
+            throw new AccessDeniedException("Only the project owner can delete tasks");
+        }
+    }
+
+    private TaskResponse toResponse(Task task) {
+        Long projectId = task.getProject().getId();
+
+        Map<Long, ProjectMemberRole> memberRole = projectMemberRepository.findAllByProject_Id(projectId)
+                .stream()
+                .collect(toMap(pm -> pm.getUser().getId(), ProjectMember::getRole));
+
+        List<TaskAssigneeResponse> assignees = taskAssigneeRepository.findAllByTask_Id(task.getId())
+                .stream()
+                .map(ta -> {
+                    User user = ta.getUser();
+                    ProjectMemberRole role = memberRole.get(user.getId());
+                    return new TaskAssigneeResponse(
+                            user.getId(),
+                            user.getUsername(),
+                            role != null ? role.name() : "UNKNOWN"
+                    );
+                })
+                .toList();
+
+        return new TaskResponse(
+                task.getId(), task.getTitle(), task.getDescription(),
+                task.getStatus().name(), task.getPriority().name(), task.getDueDate(),
+                task.getProject().getId(),
+                UserSummaryResponse.from(task.getCreatedBy()),
+                assignees,
+                task.getCreatedAt(), task.getUpdatedAt()
+        );
+    }
+}

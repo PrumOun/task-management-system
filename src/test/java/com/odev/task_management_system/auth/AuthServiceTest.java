@@ -1,9 +1,9 @@
 package com.odev.task_management_system.auth;
 
-import com.odev.task_management_system.auth.dto.AuthResponse;
-import com.odev.task_management_system.auth.dto.LoginRequest;
-import com.odev.task_management_system.auth.dto.RegisterRequest;
-import com.odev.task_management_system.auth.dto.RegisterResponse;
+import com.odev.task_management_system.auth.dto.response.AuthResponse;
+import com.odev.task_management_system.auth.dto.request.LoginRequest;
+import com.odev.task_management_system.auth.dto.request.RegisterRequest;
+import com.odev.task_management_system.auth.dto.response.RegisterResponse;
 import com.odev.task_management_system.auth.exception.DuplicateResourceException;
 import com.odev.task_management_system.auth.service.AuthService;
 import com.odev.task_management_system.security.JwtService;

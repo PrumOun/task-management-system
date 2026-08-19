@@ -1,4 +1,4 @@
-package com.odev.task_management_system.auth.dto;
+package com.odev.task_management_system.auth.dto.request;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;

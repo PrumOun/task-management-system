@@ -1,6 +1,10 @@
 package com.odev.task_management_system.auth.controller;
 
-import com.odev.task_management_system.auth.dto.*;
+import com.odev.task_management_system.auth.dto.request.LoginRequest;
+import com.odev.task_management_system.auth.dto.request.RegisterRequest;
+import com.odev.task_management_system.auth.dto.response.AuthResponse;
+import com.odev.task_management_system.auth.dto.response.RegisterResponse;
+import com.odev.task_management_system.auth.dto.response.UserProfileResponse;
 import com.odev.task_management_system.auth.service.AuthService;
 import com.odev.task_management_system.security.UserPrincipal;
 import jakarta.validation.Valid;
