@@ -8,9 +8,11 @@ import com.odev.task_management_system.project.repository.ProjectRepository;
 import com.odev.task_management_system.task.dto.request.TaskCreateRequest;
 import com.odev.task_management_system.task.dto.request.TaskUpdateRequest;
 import com.odev.task_management_system.task.dto.response.TaskAssigneeResponse;
+import com.odev.task_management_system.task.dto.response.TaskPageResponse;
 import com.odev.task_management_system.task.dto.response.TaskResponse;
 import com.odev.task_management_system.task.entity.Task;
 import com.odev.task_management_system.task.entity.TaskAssignee;
+import com.odev.task_management_system.task.entity.TaskPriority;
 import com.odev.task_management_system.task.entity.TaskStatus;
 import com.odev.task_management_system.task.repository.TaskAssigneeRepository;
 import com.odev.task_management_system.task.repository.TaskRepository;
@@ -19,12 +21,18 @@ import com.odev.task_management_system.user.entity.User;
 import com.odev.task_management_system.user.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static java.util.stream.Collectors.toMap;
 
@@ -205,5 +213,47 @@ public class TaskService {
                 assignees,
                 task.getCreatedAt(), task.getUpdatedAt()
         );
+    }
+
+    private static final int MAX_PAGE_SIZE = 100;
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("createdAt", "dueDate", "priority", "title", "status");
+
+    private Pageable buildPageable(int page, int size, String sortBy, String sortDirection) {
+        if (!ALLOWED_SORT_FIELDS.contains(sortBy)) {
+            throw new IllegalArgumentException(
+                    "Invalid sort field: '" + sortBy + "'. Allowed: " + ALLOWED_SORT_FIELDS);
+        }
+
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int safePage = Math.max(page, 0);
+        Sort.Direction direction = "desc".equalsIgnoreCase(sortDirection)
+                ? Sort.Direction.DESC : Sort.Direction.ASC;
+
+        return PageRequest.of(safePage, safeSize, Sort.by(direction, sortBy));
+    }
+
+    @Transactional(readOnly = true)
+    public TaskPageResponse searchTasks(
+            String search, TaskStatus status, TaskPriority priority,
+            Long assignedTo, Long projectId, Long currentUserId,
+            int page, int size, String sortBy, String sortDirection) {
+
+        List<Long> accessibleProjectIds = projectMemberRepository.findProjectIdsByUserId(currentUserId);
+
+        if (accessibleProjectIds.isEmpty()) {
+            return TaskPageResponse.from(Page.empty());
+        }
+
+        if (projectId != null && !accessibleProjectIds.contains(projectId)) {
+            throw new AccessDeniedException("You are not a member of this project");
+        }
+
+        Specification<Task> spec = TaskSpecification.build(
+                search, status, priority, assignedTo, projectId, accessibleProjectIds);
+
+        Pageable pageable = buildPageable(page, size, sortBy, sortDirection);
+
+        Page<TaskResponse> resultPage = taskRepository.findAll(spec, pageable).map(this::toResponse);
+        return TaskPageResponse.from(resultPage);
     }
 }
