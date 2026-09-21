@@ -37,3 +37,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Uploaded files (local dev storage) ###
+/uploads/
