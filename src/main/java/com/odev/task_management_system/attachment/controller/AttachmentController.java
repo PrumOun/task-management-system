@@ -55,4 +55,15 @@ public class AttachmentController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(attachment.getFileName()).build().toString())
                 .body(resource);
     }
+
+    @DeleteMapping("/{attachmentId}")
+    public ResponseEntity<Void> deleteAttachment(
+            @PathVariable Long projectId,
+            @PathVariable Long taskId,
+            @PathVariable Long attachmentId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ){
+        attachmentService.deleteAttachment(projectId, taskId, attachmentId, principal.getUser().getId());
+        return ResponseEntity.noContent().build();
+    }
 }
