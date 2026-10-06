@@ -1,6 +1,5 @@
 package com.odev.task_management_system.task.dto.response;
 
-import com.odev.task_management_system.task.entity.Task;
 import com.odev.task_management_system.user.dto.UserSummaryResponse;
 
 import java.time.LocalDate;
@@ -19,4 +18,4 @@ public record TaskResponse(
         List<TaskAssigneeResponse> assignees,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
-) { }
+){ } // not config bean cacheconfig implementation serializable

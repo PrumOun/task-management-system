@@ -28,6 +28,7 @@ public class ProjectService {
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
     private final UserRepository userRepository;
+    private final ProjectCacheService projectCacheService;
 
     @Transactional
     public ProjectResponse createProject(ProjectCreateRequest request, Long currentUserId) {
@@ -111,7 +112,7 @@ public class ProjectService {
     public ProjectResponse getProject(Long id, Long currentUserId){
         Project project = findExistingProject(id);
         requireOwnership(project, currentUserId);
-        return ProjectResponse.from(project);
+        return projectCacheService.getCachedProject(id);
     }
 
     @Transactional
@@ -122,6 +123,7 @@ public class ProjectService {
         project.setName(request.name());
         project.setDescription(request.description());
 
+        projectCacheService.evictProject(id); // Evict the cache for this project
         return ProjectResponse.from(project);
     }
 
@@ -131,6 +133,7 @@ public class ProjectService {
         requireOwnership(project, currentUserId);
 
         project.setDeleted(true);
+        projectCacheService.evictProject(id);
     }
 
     private Project findExistingProject(Long id) {

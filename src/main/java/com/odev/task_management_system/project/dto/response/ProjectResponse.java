@@ -12,7 +12,7 @@ public record ProjectResponse(
         UserSummaryResponse owner,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
-) {
+){ // not config bean cacheconfig implementation serializable
     public static ProjectResponse from(Project project) {
         return new ProjectResponse(
                 project.getId(),

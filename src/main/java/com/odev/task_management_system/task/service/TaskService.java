@@ -44,6 +44,7 @@ public class TaskService {
     private final ProjectMemberRepository projectMemberRepository;
     private final UserRepository userRepository;
     private final TaskAssigneeRepository taskAssigneeRepository;
+    private final TaskCacheService taskCacheService;
 
     @Transactional
     public TaskResponse createTask(Long projectId, TaskCreateRequest request, Long currentUserId){
@@ -84,15 +85,15 @@ public class TaskService {
             taskAssigneeRepository.deleteAll(taskAssigneeRepository.findAllByTask_Id(taskId));
             assignUsers(projectId, task, request.assigneeUserIds());
         }
-
-        return toResponse(task);
+        TaskResponse response = toResponse(task);
+        taskCacheService.evictTask(taskId);
+        return response;
     }
 
     @Transactional(readOnly = true)
     public TaskResponse getTask(Long projectId, Long taskId, Long currentUserId) {
         requireMembership(projectId, currentUserId);
-        Task task = findExistingTask(projectId, taskId);
-        return toResponse(task);
+        return taskCacheService.getCachedTask(taskId);
     }
 
     @Transactional(readOnly = true)
@@ -109,6 +110,7 @@ public class TaskService {
         requireOwner(projectId, currentUserId);
         Task task = findExistingTask(projectId, taskId);
         task.setDeleted(true);
+        taskCacheService.evictTask(taskId);
     }
 
     private Project findExistingProject(Long projectId) {

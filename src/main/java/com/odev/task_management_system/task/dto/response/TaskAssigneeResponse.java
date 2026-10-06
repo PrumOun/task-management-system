@@ -4,5 +4,4 @@ public record TaskAssigneeResponse(
         Long userId,
         String username,
         String role
-) {
-}
+){ } // not config bean cacheconfig implementation serializable
