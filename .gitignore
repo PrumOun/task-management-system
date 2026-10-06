@@ -40,3 +40,15 @@ build/
 
 ### Uploaded files (local dev storage) ###
 /uploads/
+
+### OS ###
+.DS_Store
+Thumbs.db
+
+### Logs ###
+*.log
+logs/
+
+### Temporary files ###
+*.tmp
+*.temp
