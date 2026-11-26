@@ -1,5 +1,7 @@
 package com.odev.task_management_system.task.service;
 
+import com.odev.task_management_system.email.EmailService;
+import com.odev.task_management_system.email.TaskAssignedEmailData;
 import com.odev.task_management_system.project.entity.Project;
 import com.odev.task_management_system.project.entity.ProjectMember;
 import com.odev.task_management_system.project.entity.ProjectMemberRole;
@@ -30,9 +32,11 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static java.util.stream.Collectors.toMap;
 
@@ -45,6 +49,7 @@ public class TaskService {
     private final UserRepository userRepository;
     private final TaskAssigneeRepository taskAssigneeRepository;
     private final TaskCacheService taskCacheService;
+    private final EmailService emailService;
 
     @Transactional
     public TaskResponse createTask(Long projectId, TaskCreateRequest request, Long currentUserId){
@@ -62,7 +67,7 @@ public class TaskService {
 
         Task saved = taskRepository.save(task);
 
-        assignUsers(projectId, saved, request.assigneeUserIds());
+        assignUsers(projectId, saved, request.assigneeUserIds(), Set.of());
 
         return toResponse(saved);
     }
@@ -80,11 +85,31 @@ public class TaskService {
             task.setStatus(request.status());
         }
 
-        if(request.assigneeUserIds() != null){
-            // replace assignees entirely with the new list
-            taskAssigneeRepository.deleteAll(taskAssigneeRepository.findAllByTask_Id(taskId));
-            assignUsers(projectId, task, request.assigneeUserIds());
-        }
+        List<TaskAssignee> existingAssignees = taskAssigneeRepository.findAllByTask_Id(taskId);
+        Set<Long> previousAssigneeIds = existingAssignees.stream()
+                .map(ta -> ta.getUser().getId())
+                .collect(Collectors.toSet());
+
+        Set<Long> newAssigneeIds = request.assigneeUserIds() != null
+                ? new HashSet<>(request.assigneeUserIds())
+                : Set.of();
+
+        // remove only those no longer assigned
+        List<TaskAssignee> toRemove = existingAssignees.stream()
+                .filter(ta -> !newAssigneeIds.contains(ta.getUser().getId()))
+                .toList();
+        taskAssigneeRepository.deleteAll(toRemove);
+
+        // add only those genuinely new
+        List<Long> toAdd = newAssigneeIds.stream()
+                .filter(id -> !previousAssigneeIds.contains(id))
+                .toList();
+        assignUsers(projectId, task, toAdd, previousAssigneeIds);
+
+        // replace assignees entirely with the new list
+        //taskAssigneeRepository.deleteAll(taskAssigneeRepository.findAllByTask_Id(taskId));
+        //assignUsers(projectId, task, request.assigneeUserIds(), previousAssigneeIds);
+
         TaskResponse response = toResponse(task);
         taskCacheService.evictTask(taskId);
         return response;
@@ -136,7 +161,7 @@ public class TaskService {
         return userRepository.getReferenceById(assigneeUserId);
     }
 
-    private void assignUsers(Long projectId, Task task, List<Long> userIds) {
+    private void assignUsers(Long projectId, Task task, List<Long> userIds, Set<Long> alreadyAssignedUserIds) {
         if (userIds == null) return;
 
         for (Long userId : userIds) {
@@ -155,8 +180,20 @@ public class TaskService {
 
             TaskAssignee assignee = new TaskAssignee();
             assignee.setTask(task);
-            assignee.setUser(userRepository.getReferenceById(userId));
+            assignee.setUser(user);
             taskAssigneeRepository.save(assignee);
+
+            if (!alreadyAssignedUserIds.contains(userId)) {
+                // Resolve everything needed from the lazy proxy HERE, synchronously,
+                // while the original Hibernate session is still open on this thread.
+                TaskAssignedEmailData emailData = new TaskAssignedEmailData(
+                        task.getTitle(),
+                        task.getProject().getName(), // safe here — still inside the active session
+                        task.getPriority().name(),
+                        task.getDueDate()
+                );
+                emailService.sendTaskAssignedEmail(user.getEmail(), user.getFullName(), emailData);
+            }
         }
     }
 
